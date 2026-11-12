@@ -7,6 +7,7 @@
 ![SciPy](https://img.shields.io/badge/SciPy-constrained%20optimization-8CAAE6?logo=scipy&logoColor=white)
 ![Plotly](https://img.shields.io/badge/Plotly-dashboard-3F4F75?logo=plotly&logoColor=white)
 ![yfinance](https://img.shields.io/badge/yfinance-market%20data-blueviolet)
+![tests](https://github.com/mariatejedorg/markowitz-efficient-frontier/actions/workflows/tests.yml/badge.svg)
 
 ---
 
@@ -60,6 +61,15 @@ On completion, the console prints the return/risk/Sharpe of each reference portf
 
 ### A note on SSL certificates
 Same mechanism as in the earlier projects: if `yfinance` fails with `CERTIFICATE_VERIFY_FAILED` (typical with antivirus software that inspects HTTPS traffic, e.g. Norton), `src/data.py` automatically uses a local certificate bundle at `.certs/cacert.pem` if present.
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+They check each optimal portfolio against its closed form when one exists (two-asset minimum variance, the matrix formulas for minimum variance and for the tangency portfolio) and against thousands of random long-only portfolios that must never beat it, and that the frontier is valid, increasing in risk and never dominated. The tests run offline on synthetic data: they never download anything and never write into `outputs/` or `data/`.
 
 ## The model
 
