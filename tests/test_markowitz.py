@@ -36,14 +36,31 @@ def _two_assets(rho: float) -> np.ndarray:
 
 
 # ------------------------------------------------------ piezas básicas
-def test_mean_and_covariance_are_scaled_by_252():
-    returns = pd.DataFrame({"A": [0.01, -0.02, 0.03, 0.00], "B": [0.00, 0.01, -0.01, 0.02]})
+def test_mean_and_covariance_are_those_of_simple_returns_scaled_by_252():
+    log_returns = pd.DataFrame({"A": [0.01, -0.02, 0.03, 0.00], "B": [0.00, 0.01, -0.01, 0.02]})
+    simple = np.exp(log_returns) - 1
 
-    mu, sigma = annualize_mean_cov(returns)
+    mu, sigma = annualize_mean_cov(log_returns)
 
-    assert mu == pytest.approx(returns.mean().to_numpy() * 252)
-    assert sigma == pytest.approx(returns.cov().to_numpy() * 252)
+    assert mu == pytest.approx(simple.mean().to_numpy() * 252)
+    assert sigma == pytest.approx(simple.cov().to_numpy() * 252)
     assert np.allclose(sigma, sigma.T)
+
+
+def test_the_portfolio_return_from_mu_is_the_mean_return_of_the_actual_portfolio():
+    """O3: con mu de retornos simples, w' * mu es exactamente el retorno medio (x 252) de la
+    cartera que rebalancea a w cada día. Con mu de retornos log no lo es."""
+    rng = np.random.default_rng(3)
+    log_returns = pd.DataFrame(rng.normal(0.0004, 0.02, size=(1_000, 3)), columns=list("ABC"))
+    weights = np.array([0.5, 0.3, 0.2])
+    portfolio = (np.exp(log_returns) - 1) @ weights
+
+    mu, sigma = annualize_mean_cov(log_returns)
+
+    assert portfolio_return(weights, mu) == pytest.approx(portfolio.mean() * 252, rel=1e-12)
+    assert portfolio_volatility(weights, sigma) == pytest.approx(portfolio.std() * np.sqrt(252), rel=1e-12)
+    log_mu = log_returns.mean().to_numpy() * 252
+    assert abs(portfolio_return(weights, log_mu) - portfolio.mean() * 252) > 0.02
 
 
 def test_portfolio_return_and_volatility_match_the_two_asset_formulas():
@@ -80,7 +97,7 @@ def test_min_variance_of_two_assets_matches_the_closed_form(rho):
 
     weights = min_variance_portfolio(np.array([0.08, 0.12]), _two_assets(rho))
 
-    assert weights == pytest.approx([closed_form, 1 - closed_form], abs=1e-4)
+    assert weights == pytest.approx([closed_form, 1 - closed_form], abs=1e-6)
 
 
 def test_min_variance_matches_the_matrix_closed_form_when_no_weight_is_negative():
@@ -94,10 +111,9 @@ def test_min_variance_matches_the_matrix_closed_form_when_no_weight_is_negative(
 
     weights = min_variance_portfolio(MU, sigma)
 
-    # La volatilidad mínima se alcanza con un error < 0.1%; los pesos, solo con ~1 punto porcentual:
-    # cerca del óptimo la varianza es casi plana y el optimizador se detiene antes (ver O2).
-    assert portfolio_volatility(weights, sigma) == pytest.approx(portfolio_volatility(closed_form, sigma), rel=1e-3)
-    assert weights == pytest.approx(closed_form, abs=0.015)
+    # O2: con ftol = 1e-12 el optimizador llega a los pesos exactos, no solo a la volatilidad.
+    assert portfolio_volatility(weights, sigma) == pytest.approx(portfolio_volatility(closed_form, sigma), rel=1e-9)
+    assert weights == pytest.approx(closed_form, abs=1e-6)
 
 
 def test_uncorrelated_assets_are_weighted_by_the_inverse_of_their_variance():
@@ -106,8 +122,8 @@ def test_uncorrelated_assets_are_weighted_by_the_inverse_of_their_variance():
 
     weights = min_variance_portfolio(MU, sigma)
 
-    assert portfolio_volatility(weights, sigma) == pytest.approx(portfolio_volatility(expected, sigma), rel=1e-3)
-    assert weights == pytest.approx(expected, abs=0.015)
+    assert portfolio_volatility(weights, sigma) == pytest.approx(portfolio_volatility(expected, sigma), rel=1e-9)
+    assert weights == pytest.approx(expected, abs=1e-5)  # antes, con la tolerancia por defecto: 0.015
 
 
 def test_no_random_portfolio_has_less_volatility_than_the_min_variance_one():
@@ -188,7 +204,7 @@ def test_max_sharpe_matches_the_tangency_closed_form_when_no_weight_is_negative(
     closed_form = raw / raw.sum()
     assert (closed_form > 0).all()
 
-    assert max_sharpe_portfolio(MU, SIGMA, RISK_FREE) == pytest.approx(closed_form, abs=2e-3)
+    assert max_sharpe_portfolio(MU, SIGMA, RISK_FREE) == pytest.approx(closed_form, abs=1e-6)
 
 
 def test_nothing_beats_the_sharpe_ratio_of_the_max_sharpe_portfolio(frontier):

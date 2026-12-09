@@ -21,14 +21,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config.portfolio import N_FRONTIER_POINTS, RISK_FREE_RATE, TRADING_DAYS_PER_YEAR
 
 
-def annualize_mean_cov(returns: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
-    """mu: retorno esperado anualizado de cada activo (media de retornos log
-    diarios x 252). Sigma: matriz de covarianzas anualizada (x 252) -- la
-    varianza y la covarianza de sumas de variables independientes en el
-    tiempo escalan linealmente con el número de días, de ahí el mismo
-    factor 252 que en la anualización de sigma en Proyectos 1/3/8."""
-    mu = returns.mean().to_numpy() * TRADING_DAYS_PER_YEAR
-    Sigma = returns.cov().to_numpy() * TRADING_DAYS_PER_YEAR
+def annualize_mean_cov(log_returns: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+    """mu y Sigma anualizados a partir de los retornos log diarios de ``get_returns``.
+
+    Markowitz combina activos: el retorno de la cartera es w' * mu, y esa suma ponderada solo
+    es exacta con retornos SIMPLES (el retorno simple de una cartera es la media ponderada de
+    los de sus activos; el log no, porque log(sum w_i e^r_i) != sum w_i r_i). Por eso los
+    retornos log se pasan primero a simples (exp(r) - 1) y mu y Sigma se estiman sobre ellos.
+    Con retornos log, mu queda por debajo en sigma^2/2 por activo (más cuanto más volátil) y
+    el optimizador penaliza de más a los activos volátiles.
+
+    mu = media diaria x 252; Sigma = covarianza diaria x 252 -- la varianza y la covarianza de
+    sumas de variables independientes en el tiempo escalan linealmente con el número de días.
+    """
+    simple_returns = np.expm1(log_returns)
+    mu = simple_returns.mean().to_numpy() * TRADING_DAYS_PER_YEAR
+    Sigma = simple_returns.cov().to_numpy() * TRADING_DAYS_PER_YEAR
     return mu, Sigma
 
 
@@ -40,6 +48,12 @@ def portfolio_return(weights: np.ndarray, mu: np.ndarray) -> float:
 def portfolio_volatility(weights: np.ndarray, Sigma: np.ndarray) -> float:
     """sigma(w) = sqrt(w' * Sigma * w)."""
     return float(np.sqrt(weights @ Sigma @ weights))
+
+
+# SLSQP para por defecto con ftol = 1e-6 sobre la función objetivo. La varianza de una cartera
+# vale ~0.01-0.04 y es casi plana cerca del óptimo, así que con esa tolerancia se detenía con
+# los pesos a ~1 punto porcentual del mínimo real. Con 1e-12 llega a la solución exacta.
+_SOLVER_OPTIONS = {"ftol": 1e-12, "maxiter": 1_000}
 
 
 def _equal_constraint_sum_to_one(weights: np.ndarray) -> float:
@@ -57,7 +71,7 @@ def min_variance_portfolio(mu: np.ndarray, Sigma: np.ndarray) -> np.ndarray:
 
     result = minimize(
         lambda w: portfolio_volatility(w, Sigma) ** 2, initial_weights,
-        method="SLSQP", bounds=bounds, constraints=constraints,
+        method="SLSQP", bounds=bounds, constraints=constraints, options=_SOLVER_OPTIONS,
     )
     return result.x
 
@@ -88,7 +102,7 @@ def efficient_frontier(mu: np.ndarray, Sigma: np.ndarray, n_points: int = N_FRON
         ]
         result = minimize(
             lambda w: portfolio_volatility(w, Sigma) ** 2, initial_weights,
-            method="SLSQP", bounds=bounds, constraints=constraints,
+            method="SLSQP", bounds=bounds, constraints=constraints, options=_SOLVER_OPTIONS,
         )
         rows.append({"target_return": target, "volatility": portfolio_volatility(result.x, Sigma), **{
             f"w_{i}": result.x[i] for i in range(n)
@@ -110,7 +124,9 @@ def max_sharpe_portfolio(mu: np.ndarray, Sigma: np.ndarray, risk_free_rate: floa
         excess_return = portfolio_return(w, mu) - risk_free_rate
         return -excess_return / portfolio_volatility(w, Sigma)
 
-    result = minimize(neg_sharpe, initial_weights, method="SLSQP", bounds=bounds, constraints=constraints)
+    result = minimize(
+        neg_sharpe, initial_weights, method="SLSQP", bounds=bounds, constraints=constraints, options=_SOLVER_OPTIONS
+    )
     return result.x
 
 

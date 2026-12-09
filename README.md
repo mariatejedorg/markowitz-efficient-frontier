@@ -73,7 +73,7 @@ They check each optimal portfolio against its closed form when one exists (two-a
 
 ## The model
 
-For a weight vector `w` (one per asset, `sum(w)=1`), with annualized expected return vector `mu` and annualized covariance matrix `Sigma`:
+For a weight vector `w` (one per asset, `sum(w)=1`), with annualized expected return vector `mu` and annualized covariance matrix `Sigma`, both estimated from daily **simple** returns (`exp(r) − 1` of the log returns), because `w' * mu` is the portfolio's return only for simple returns:
 
 ```
 portfolio return:      R(w) = w' * mu
@@ -88,25 +88,33 @@ Three reference portfolios, all solved with `scipy.optimize.minimize` (SLSQP) ov
 
 An **equal-weighted** portfolio (`w_i = 1/N`) is added as a naive benchmark that uses no information from `mu` or `Sigma` at all.
 
+## Correction (December 2026)
+
+Three corrections, all on the same data:
+
+- **The asset names were attached to the wrong assets.** yfinance returns the price columns in alphabetical order, not in the order requested, and the project labels each asset by its position in `TICKERS`. The weights were right but the names were crossed: the previously published maximum-Sharpe composition "Iberdrola 43.5%, LVMH 28.4%, SAP 23.2%, Inditex 4.9%" was in fact Iberdrola, Banco Santander, Repsol and ASML (Iberdrola was right by coincidence), and the two benchmarks had swapped names. `download_prices` now returns the columns in the requested order, and a test checks it.
+- **μ and Σ came from log returns.** A portfolio's return is the weighted average of its assets' *simple* returns; with log returns `w' * mu` is not the portfolio's return, and each asset's μ is understated by about σ²/2, more for the volatile ones. μ and Σ are now estimated on simple returns. On the same returns (8 stocks, 12 December 2023 to 9 December 2026), the minimum-variance return goes from +20.46% to +23.23%, maximum Sharpe from +28.67% (Sharpe 1.82) to +31.08% (2.03) and equal-weighted from +17.08% to +21.36%. These are arithmetic expected returns (mean daily return × 252), the quantity Markowitz works with, so they are above each portfolio's compound annual growth.
+- **The optimizer stopped early.** SLSQP stops by default when the variance improves by less than 1e-6, which near the optimum left the weights about one percentage point from the true minimum. With `ftol = 1e-12` the minimum-variance and tangency portfolios match their closed forms to 1e-6, and the tests now check that.
+
 ## Results
 
-_(live data — the same 8-stock universe as Project 1)_
+_(live data on 9 December 2026: the same 8-stock universe as Project 1, 764 daily returns from 12 December 2023)_
 
 | Portfolio | Return | Volatility | Sharpe |
 |---|---|---|---|
-| Minimum variance | +20.12% | 11.60% | 1.35 |
-| Maximum Sharpe | +32.02% | 13.92% | 1.98 |
-| Equal-weighted | +19.69% | 15.51% | 0.98 |
-| IBEX 35 (benchmark, not investable) | +17.10% | 14.79% | — |
-| S&P 500 (benchmark, not investable) | +24.11% | 15.16% | — |
+| Minimum variance | +23.23% | 11.63% | 1.61 |
+| Maximum Sharpe | +31.07% | 13.07% | 2.03 |
+| Equal-weighted | +21.38% | 15.73% | 1.07 |
+| IBEX 35 (benchmark, not investable) | +22.38% | 15.54% | — |
+| S&P 500 (benchmark, not investable) | +15.94% | 15.48% | — |
 
-**Maximum-Sharpe portfolio composition**: Iberdrola 43.5%, LVMH 28.4%, SAP 23.2%, Inditex 4.9% — the other 4 of 8 assets get essentially zero weight.
+**Maximum-Sharpe portfolio composition**: Iberdrola 50.3%, Repsol 24.1%, Banco Santander 17.8%, ASML 4.0%, Inditex 3.1% — the other 3 of 8 assets (Airbus, LVMH, SAP) get essentially zero weight.
 
 ## Key findings
 
-- **Diversification is directly measurable, not just a slogan**: the minimum-variance portfolio's volatility (11.60%) is *lower than the least volatile individual stock* (Iberdrola, 15.85%) — combining imperfectly-correlated assets produces a portfolio safer than its single safest ingredient, the concrete payoff of `Sigma` having off-diagonal terms less than 1.
-- **The maximum-Sharpe portfolio beats every individual asset and the equal-weighted portfolio on Sharpe by construction** (1.98 vs. the best individual stock at 1.47, vs. 0.98 equal-weighted) — that's not a coincidence, it's exactly what the optimizer is asked to do. The real question is whether it's *trustworthy going forward*, and the next finding is why the honest answer is "not entirely."
-- **The optimizer's textbook flaw shows up immediately: it's dangerously concentrated.** Half the universe (4 of 8 stocks) gets essentially zero weight, and 43.5% sits in a single name (Iberdrola). This is the classic Michaud critique of Markowitz optimization: because `mu` and `Sigma` are *estimates*, not known constants, the optimizer routes weight aggressively toward whichever assets *happened* to look best in the specific historical window used — it "maximizes estimation error" as much as it maximizes genuine risk-adjusted return. A production version would need shrinkage estimators for `Sigma`, resampling, or explicit position caps to control this.
+- **Diversification is directly measurable, not just a slogan**: the minimum-variance portfolio's volatility (11.63%) is *lower than the least volatile individual stock* (Iberdrola, 15.61%) — combining imperfectly-correlated assets produces a portfolio safer than its single safest ingredient, the concrete payoff of `Sigma` having off-diagonal terms less than 1.
+- **The maximum-Sharpe portfolio beats every individual asset and the equal-weighted portfolio on Sharpe by construction** (2.03 vs. the best individual stock at 1.48, vs. 1.07 equal-weighted) — that's not a coincidence, it's exactly what the optimizer is asked to do. The real question is whether it's *trustworthy going forward*, and the next finding is why the honest answer is "not entirely."
+- **The optimizer's textbook flaw shows up immediately: it's dangerously concentrated.** Three of the 8 stocks get essentially zero weight, and 50.3% sits in a single name (Iberdrola). This is the classic Michaud critique of Markowitz optimization: because `mu` and `Sigma` are *estimates*, not known constants, the optimizer routes weight aggressively toward whichever assets *happened* to look best in the specific historical window used — it "maximizes estimation error" as much as it maximizes genuine risk-adjusted return. A production version would need shrinkage estimators for `Sigma`, resampling, or explicit position caps to control this.
 
 ## Concepts to be able to explain in an interview
 

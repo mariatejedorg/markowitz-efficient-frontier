@@ -28,12 +28,19 @@ def _build_session():
 
 
 def download_prices(tickers: list[str], period: str = HISTORICAL_PERIOD) -> pd.DataFrame:
-    """Precio de cierre ajustado diario para varios tickers, un ticker por columna."""
+    """Precio de cierre ajustado diario para varios tickers, un ticker por columna, en el
+    mismo orden que ``tickers``.
+
+    yfinance devuelve las columnas ordenadas alfabéticamente, no en el orden pedido. El resto
+    del proyecto pone nombre a cada activo por su posición (``TICKERS.values()``), así que sin
+    reordenar los nombres quedaban cruzados con los datos de otro activo.
+    """
     raw = yf.download(tickers, period=period, auto_adjust=True, progress=False, session=_build_session())
     prices = raw["Close"]
 
     if isinstance(prices, pd.Series):
         prices = prices.to_frame(name=tickers[0])
+    prices = prices[list(tickers)]
 
     return prices.dropna(how="all").ffill().dropna()
 
